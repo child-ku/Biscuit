@@ -1,4 +1,5 @@
 apply plugin: 'com.android.application'
+apply plugin: 'org.greenrobot.greendao'
 
 android {
     compileSdkVersion 25
@@ -19,6 +20,12 @@ android {
     }
 }
 
+greendao {
+    schemaVersion 1
+    daoPackage 'com.seek.sample.greendao'
+    targetGenDir 'src/main/java'
+}
+
 dependencies {
     compile fileTree(include: ['*.jar'], dir: 'libs')
     androidTestCompile('com.android.support.test.espresso:espresso-core:2.2.2', {
@@ -35,4 +42,15 @@ dependencies {
     compile project(':library')
     compile "io.reactivex.rxjava2:rxandroid:$rxandroid_version"
     compile "io.reactivex.rxjava2:rxjava:$rxjava_version"
+    // FloatWindow library
+    compile 'com.yhao.floatwindow:FloatWindow:1.0.9'
+    // GreenDAO
+    compile 'org.greenrobot:greendao:3.2.2'
+    compile 'org.greenrobot:greendao-generator:3.2.2'
+    annotationProcessor 'org.greenrobot:greendao-compiler:3.2.2'
+}
+
+task generateDao(type: JavaExec) {
+    main = "com.seek.sample.DaoGenerator"
+    classpath = sourceSets.main.runtimeClasspath
 }

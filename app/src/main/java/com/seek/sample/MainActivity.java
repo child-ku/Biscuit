@@ -3,85 +3,114 @@ package com.seek.sample;
 import android.content.Intent;
 import android.os.Bundle;
 import android.support.v7.app.AppCompatActivity;
-import android.util.DisplayMetrics;
+import android.support.v7.widget.GridLayoutManager;
+import android.support.v7.widget.RecyclerView;
 import android.util.Log;
-import android.view.View;
-import android.widget.ImageView;
-import android.widget.TextView;
+import android.widget.Toast;
 
-import com.bumptech.glide.Glide;
 import com.seek.biscuit.Biscuit;
 import com.seek.biscuit.CompressException;
 import com.seek.biscuit.CompressListener;
 import com.seek.biscuit.CompressResult;
 import com.seek.biscuit.OnCompressCompletedListener;
 
+import java.io.File;
 import java.util.ArrayList;
+import java.util.List;
 
 import me.iwf.photopicker.PhotoPicker;
+import yhaolpz.floatwindow.FloatWindow;
+import yhaolpz.floatwindow.MoveType;
+import yhaolpz.floatwindow.PermissionListener;
+import yhaolpz.floatwindow.Screen;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends AppCompatActivity implements ImageAdapter.OnImageClickListener {
 
-    ImageView mImageView;
-    TextView mTextView;
-    StringBuilder info = null;
-    CompressListener mCompressListener;
-    Biscuit mBiscuit;
-    OnCompressCompletedListener mOnCompressCompletedListener;
+    private RecyclerView mRecyclerView;
+    private ImageAdapter mAdapter;
+    private List<String> mImagePaths;
+    private CompressListener mCompressListener;
+    private Biscuit mBiscuit;
+    private OnCompressCompletedListener mOnCompressCompletedListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        mImageView = (ImageView) findViewById(R.id.imageView);
-        mTextView = (TextView) findViewById(R.id.show_info);
-        DisplayMetrics dm = new DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getMetrics(dm);
-        Log.e(">>>>>", dm.toString());
-        info = new StringBuilder();
+
+        // 初始化RecyclerView
+        mRecyclerView = findViewById(R.id.recycler_view);
+        mRecyclerView.setLayoutManager(new GridLayoutManager(this, 3));
+        mImagePaths = new ArrayList<>();
+        mAdapter = new ImageAdapter(this, mImagePaths, this);
+        mRecyclerView.setAdapter(mAdapter);
+
+        // 初始化压缩监听器
         mCompressListener = new CompressListener() {
             @Override
             public void onSuccess(String compressedPath) {
-                info.append("compressed success！ the image data has been saved at ");
-                info.append(compressedPath);
-                info.append("\n\n");
-                mTextView.setText(info.toString());
-//                Runtime.getRuntime().gc();
-//                try {
-//                    Thread.sleep(100);
-//                } catch (InterruptedException e) {
-//                    e.printStackTrace();
-//                }
-//                System.runFinalization();
+                Log.e(">>>>>", "compressed success\uff01 path: " + compressedPath);
+                // 添加到图片列表
+                mImagePaths.add(compressedPath);
+                mAdapter.notifyItemInserted(mImagePaths.size() - 1);
             }
 
             @Override
             public void onError(CompressException e) {
-                Log.e(">>>>>", "message : " + e.getMessage() + " original Path : " + e.originalPath);
+                Log.e(">>>>>", "compress error: " + e.getMessage() + " original Path: " + e.originalPath);
+                Toast.makeText(MainActivity.this, "图片压缩失败", Toast.LENGTH_SHORT).show();
             }
         };
 
         mOnCompressCompletedListener = new OnCompressCompletedListener() {
             @Override
             public void onCompressCompleted(CompressResult compressResult) {
-                Log.e(">>>>>", "compress completed！ success -> "+compressResult.mSuccessPaths.size()+", fail -> "+compressResult.mExceptionPaths.size());
-                for (String success: compressResult.mSuccessPaths){
-                    Log.e(">>>>>", "success ->: "+ success);
-                }
-                for (String fail: compressResult.mExceptionPaths){
-                    Log.e(">>>>>", "fail ->: "+ fail);
-                }
+                Log.e(">>>>>", "compress completed\uff01 success: " + compressResult.mSuccessPaths.size() + ", fail: " + compressResult.mExceptionPaths.size());
             }
         };
+
+        // 加载已有的图片
+        loadExistingImages();
+
+        // 创建悬浮拍照按钮
+        createFloatCameraButton();
     }
 
-    public void getPhoto(View view) {
-        PhotoPicker.builder()
-                .setPhotoCount(9)
-                .setShowCamera(true)
-                .setShowGif(true)
-                .setPreviewEnabled(false)
-                .start(this, PhotoPicker.REQUEST_CODE);
+    private void createFloatCameraButton() {
+        FloatWindow.with(getApplicationContext())
+                .setView(R.layout.float_camera_button)
+                .setWidth(Screen.width, 0.15f)
+                .setHeight(Screen.width, 0.15f)
+                .setX(Screen.width, 0.8f)
+                .setY(Screen.height, 0.8f)
+                .setMoveType(MoveType.slide)
+                .setFilter(true, MainActivity.class)
+                .setPermissionListener(new PermissionListener() {
+                    @Override
+                    public void onSuccess() {
+                        Log.e(">>>>>", "Float window permission granted");
+                    }
+
+                    @Override
+                    public void onFail() {
+                        Log.e(">>>>>", "Float window permission denied");
+                    }
+                })
+                .build();
+
+        // 设置悬浮按钮点击事件
+        android.view.View floatView = FloatWindow.getView();
+        if (floatView != null) {
+            floatView.findViewById(R.id.float_camera_btn).setOnClickListener(v -> {
+                // 打开相机拍照
+                PhotoPicker.builder()
+                        .setPhotoCount(1)
+                        .setShowCamera(true)
+                        .setShowGif(false)
+                        .setPreviewEnabled(false)
+                        .start(MainActivity.this, PhotoPicker.REQUEST_CODE);
+            });
+        }
     }
 
     @Override
@@ -90,74 +119,83 @@ public class MainActivity extends AppCompatActivity {
 
         if (resultCode == RESULT_OK && requestCode == PhotoPicker.REQUEST_CODE) {
             if (data != null) {
-                ArrayList<String> photos =
-                        data.getStringArrayListExtra(PhotoPicker.KEY_SELECTED_PHOTOS);
-                Glide.get(MainActivity.this).clearMemory();
-                Glide.with(MainActivity.this).load(photos.get(0)).into(mImageView);
-                //默认异步使用
-                if (mBiscuit==null) {
-                    mBiscuit =
-                Biscuit.with(this)
-                        .path(photos) //可以传入一张图片路径，也可以传入一个图片路径列表
-                        .loggingEnabled(true)//是否输出log 默认输出
-//                        .quality(50)//质量压缩值（0...100）默认已经非常接近微信，所以没特殊需求可以不用自定义
-//                        .originalName(true) //使用原图名字来命名压缩后的图片，默认不使用原图名字,随机图片名字
-                        .listener(mCompressListener)//压缩监听
-                        .listener(mOnCompressCompletedListener)//压缩完成监听
-                        .targetDir(FileUtils.getImageDir())//自定义压缩保存路径
-//                        .executor(executor) //自定义实现执行，注意：必须在子线程中执行 默认使用AsyncTask线程池执行
-//                        .ignoreAlpha(true)//忽略alpha通道，对图片没有透明度要求可以这么做，默认不忽略。
-//                        .compressType(Biscuit.SAMPLE)//采用采样率压缩方式，默认是使用缩放压缩方式，也就是和微信的一样。
-                        .ignoreLessThan(100)//忽略小于100kb的图片不压缩，返回原图路径
-                        .build();
-                        mBiscuit.asyncCompress();
-                }else {
-                    mBiscuit.addPaths(photos);//传入压缩列表
-                    mBiscuit.asyncCompress();//开始压缩
+                ArrayList<String> photos = data.getStringArrayListExtra(PhotoPicker.KEY_SELECTED_PHOTOS);
+                if (photos != null && !photos.isEmpty()) {
+                    // 压缩图片
+                    compressImages(photos);
                 }
-
-                //使用rxjava自定义异步
-//                Biscuit.with(this)
-//                        .path(photos) //可以传入一张图片路径，也可以传入一个图片路径列表
-//                        .loggingEnabled(true)//是否输出log 默认输出
-//                        .listener(mCompressListener)//压缩监听
-//                        .targetDir(FileUtils.getImageDir())//自定义压缩保存路径
-//                        .executor(new Executor() {
-//                            @Override
-//                            public void execute(Runnable compressor) {
-//                                Observable.just(compressor).doOnNext(new Consumer<Runnable>() {
-//                                    @Override
-//                                    public void accept(Runnable runnable) throws Exception {
-//                                        runnable.run();
-//                                    }
-//                                }).subscribeOn(Schedulers.io()).subscribe();
-//                            }
-//                        }) //自定义实现执行，注意：必须在子线程中执行 默认使用AsyncTask线程池执行
-//                        .ignoreLessThan(100)//忽略小于100kb的图片不压缩，返回原图路径
-//                        .build().asyncCompress();
-
-                //同步压缩,使用rxjava处理
-//                Observable.just(photos).map(new Function<ArrayList<String>, ArrayList<String>>() {
-//                    @Override
-//                    public ArrayList<String> apply(@NonNull ArrayList<String> strings) throws Exception {
-//                        return Biscuit.with(MainActivity.this)
-//                                .path(strings)
-//                                .targetDir(FileUtils.getImageDir())
-//                                .ignoreLessThan(100)
-//                                .build().syncCompress();//同步方法
-//                    }
-//                }).subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread()).subscribe(new Consumer<ArrayList<String>>() {
-//                    @Override
-//                    public void accept(ArrayList<String> strings) throws Exception {
-//                        for (String compressedPath : strings) {
-//                            info.append("compressed success！ the image data has been saved at ");
-//                            info.append(compressedPath);
-//                            info.append("\n\n");
-//                        }
-//                        mTextView.setText(info.toString());
-//                    }
-//                });
             }
         }
+    }
+
+    private void compressImages(ArrayList<String> photos) {
+        if (mBiscuit == null) {
+            mBiscuit = Biscuit.with(this)
+                    .path(photos)
+                    .loggingEnabled(true)
+                    .listener(mCompressListener)
+                    .listener(mOnCompressCompletedListener)
+                    .targetDir(FileUtils.getImageDir())
+                    .ignoreLessThan(100)
+                    .build();
+            mBiscuit.asyncCompress();
+        } else {
+            mBiscuit.addPaths(photos);
+            mBiscuit.asyncCompress();
+        }
+    }
+
+    private void loadExistingImages() {
+        String imageDirPath = FileUtils.getImageDir();
+        File imageDir = new File(imageDirPath);
+        if (imageDir.exists() && imageDir.isDirectory()) {
+            File[] imageFiles = imageDir.listFiles();
+            if (imageFiles != null) {
+                for (File imageFile : imageFiles) {
+                    if (imageFile.isFile() && isImageFile(imageFile.getName())) {
+                        mImagePaths.add(imageFile.getAbsolutePath());
+                    }
+                }
+                mAdapter.notifyDataSetChanged();
+            }
+        }
+    }
+
+    private boolean isImageFile(String fileName) {
+        String[] imageExtensions = {"jpg", "jpeg", "png", "gif"};
+        for (String extension : imageExtensions) {
+            if (fileName.toLowerCase().endsWith("." + extension)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void onImageClick(String path) {
+        // 查看图片（可以扩展为大图预览）
+        Toast.makeText(this, "查看图片: " + path, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onImageDelete(String path) {
+        // 删除图片
+        File imageFile = new File(path);
+        if (imageFile.exists()) {
+            if (imageFile.delete()) {
+                mImagePaths.remove(path);
+                mAdapter.notifyDataSetChanged();
+                Toast.makeText(this, "图片已删除", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "图片删除失败", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        // 销毁悬浮窗口
+        FloatWindow.destroy();
     }
 }
